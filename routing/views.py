@@ -67,6 +67,27 @@ class EdgeListCreateView(APIView):
             return error("edge between these nodes already exists.")
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
+class NodeDetailView(APIView):
+    """DELETE /nodes/{id} removes a node and, through CASCADE, every edge touching it."""
+
+    def delete(self, request, pk):
+        """Return 204 on success, 404 if no node has this id."""
+        deleted, _ = Node.objects.filter(pk=pk).delete()
+        if not deleted:
+            return error(f"Node {pk} not found", status.HTTP_404_NOT_FOUND)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class EdgeDetailView(APIView):
+    """DELETE /edges/{id} removes one edge."""
+
+    def delete(self, request, pk):
+        """Return 204 on success, 404 if no edge has this id."""
+        deleted, _ = Edge.objects.filter(pk=pk).delete()
+        if not deleted:
+            return error(f"Edge {pk} not found", status.HTTP_404_NOT_FOUND)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 class ShortestRouteView(APIView):
     """POST /routes/shortest finds the lowest-latency path and logs it to history."""
 

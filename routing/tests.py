@@ -77,6 +77,32 @@ class EdgeTests(APITestCase):
         self.post_edge()
         self.assertEqual(self.post_edge(source="ServerB", destination="ServerA").status_code, 201)
 
+class DeleteTests(APITestCase):
+    def setUp(self):
+        self.a = Node.objects.create(name="ServerA")
+        self.b = Node.objects.create(name="ServerB")
+        self.edge = Edge.objects.create(source=self.a, destination=self.b, latency=5)
+
+    def test_delete_node_removes_its_edges(self):
+        response = self.client.delete(f"/nodes/{self.a.pk}")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Edge.objects.exists())
+
+    def test_delete_node_keeps_history(self):
+        RouteQuery.objects.create(source="ServerA", destination="ServerB", total_latency=5, path=["ServerA", "ServerB"])
+        self.client.delete(f"/nodes/{self.a.pk}")
+        self.assertEqual(RouteQuery.objects.count(), 1)
+
+    def test_delete_unknown_node_returns_404(self):
+        self.assertEqual(self.client.delete("/nodes/999").status_code, 404)
+
+    def test_delete_edge(self):
+        response = self.client.delete(f"/edges/{self.edge.pk}")
+        self.assertEqual(response.status_code, 204)
+        self.assertTrue(Node.objects.filter(pk=self.a.pk).exists())
+
+    def test_delete_unknown_edge_returns_404(self):
+        self.assertEqual(self.client.delete("/edges/999").status_code, 404)
 
 class ShortestPathTests(SimpleTestCase):
     EDGES = [("A", "B", 12.5), ("B", "D", 10.9), ("A", "C", 15), ("C", "D", 20)]
