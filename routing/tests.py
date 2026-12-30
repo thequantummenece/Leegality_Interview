@@ -1,7 +1,7 @@
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Node
+from .models import Node, Edge
 
 
 class NodeTests(APITestCase):
@@ -32,3 +32,43 @@ class NodeTests(APITestCase):
         response = self.client.get("/nodes")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual([n["name"] for n in response.data], ["ServerA", "ServerB"])
+
+
+class EdgeTests(APITestCase):
+    def setUp(self):
+        Node.objects.create(name="ServerA")
+        Node.objects.create(name="ServerB")
+
+    def post_edge(self, source="ServerA", destination="ServerB", latency=12.5):
+        data = {"source": source, "destination": destination, "latency": latency}
+        return self.client.post("/edges", data, format="json")
+
+    def test_create_edge(self):
+        response = self.post_edge()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["source"], "ServerA")
+        self.assertEqual(response.data["latency"], 12.5)
+
+    def test_zero_and_negative_latency_return_400(self):
+        for latency in [0, -5]:
+            self.assertEqual(self.post_edge(latency=latency).status_code, 400)
+        self.assertEqual(Edge.objects.count(), 0)
+
+    def test_unknown_node_returns_400(self):
+        self.assertEqual(self.post_edge(destination="ServerZ").status_code, 400)
+
+    def test_missing_destination_returns_400(self):
+        response = self.client.post("/edges", {"source": "ServerA", "latency": 5}, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    def test_duplicate_edge_returns_400(self):
+        self.post_edge()
+        self.assertEqual(self.post_edge(latency=3).status_code, 400)
+        self.assertEqual(Edge.objects.count(), 1)
+
+    def test_self_loop_returns_400(self):
+        self.assertEqual(self.post_edge(destination="ServerA").status_code, 400)
+
+    def test_reverse_direction_is_a_separate_edge(self):
+        self.post_edge()
+        self.assertEqual(self.post_edge(source="ServerB", destination="ServerA").status_code, 201)
