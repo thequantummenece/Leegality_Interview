@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from rest_framework import status
 from rest_framework.test import APITestCase
 from django.test import SimpleTestCase
@@ -133,3 +135,48 @@ class ShortestRouteTests(APITestCase):
     def test_missing_field_returns_400(self):
         response = self.client.post("/routes/shortest", {"source": "ServerA"}, format="json")
         self.assertEqual(response.status_code, 400)
+
+class RouteHistoryTests(APITestCase):
+    def setUp(self):
+        def make(source, destination, when):
+            query = RouteQuery.objects.create(
+                source=source, destination=destination, total_latency=1.0, path=[source, destination]
+            )
+            # auto_now_add ignores values passed to create(), so set the time afterwards.
+            RouteQuery.objects.filter(pk=query.pk).update(created_at=when)
+
+        make("ServerA", "ServerD", datetime(2026, 12, 1, 10, 0, tzinfo=timezone.utc))
+        make("ServerB", "ServerC", datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc))
+        make("ServerA", "ServerC", datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc))
+
+    def get(self, query=""):
+        return self.client.get(f"/routes/history{query}")
+
+    def test_lists_all_newest_first(self):
+        response = self.get()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([q["destination"] for q in response.data], ["ServerC", "ServerC", "ServerD"])
+
+    def test_filter_by_source(self):
+        response = self.get("?source=ServerA")
+        self.assertEqual(len(response.data), 2)
+
+    def test_filter_by_destination(self):
+        response = self.get("?destination=ServerD")
+        self.assertEqual(len(response.data), 1)
+
+    def test_limit(self):
+        response = self.get("?limit=1")
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["source"], "ServerA")
+
+    def test_bad_limit_returns_400(self):
+        for value in ["0", "abc"]:
+            self.assertEqual(self.get(f"?limit={value}").status_code, 400)
+
+    def test_date_range_includes_whole_last_day(self):
+        response = self.get("?date_from=2026-12-10&date_to=2026-12-15")
+        self.assertEqual([q["source"] for q in response.data], ["ServerB"])
+
+    def test_reversed_date_range_returns_400(self):
+        self.assertEqual(self.get("?date_from=2026-12-30&date_to=2026-12-01").status_code, 400)

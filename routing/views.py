@@ -1,12 +1,25 @@
 """API views for nodes and edges."""
 
+from datetime import timedelta
+
 from django.db import IntegrityError
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Node, Edge, RouteQuery
-from .serializers import NodeSerializer, EdgeSerializer, RouteRequestSerializer
+from .models import (
+    Node,
+    Edge,
+    RouteQuery
+)
+from .serializers import (
+    NodeSerializer,
+    EdgeSerializer,
+    RouteRequestSerializer,
+    RouteQuerySerializer,
+    HistoryFilterSerializer,
+)
+
 from .graph import shortest_path
 
 
@@ -82,3 +95,31 @@ class ShortestRouteView(APIView):
         total = round(total, 6)
         RouteQuery.objects.create(source=source, destination=destination, total_latency=total, path=path)
         return Response({"total_latency": total, "path": path})
+
+class RouteHistoryView(APIView):
+    """GET /routes/history lists past successful route queries, newest first."""
+
+    def get(self, request):
+        """Filter by source, destination and date range, then apply limit. 400 for bad filters."""
+        filters = HistoryFilterSerializer(data=request.query_params)
+        if not filters.is_valid():
+            return error(first_error(filters.errors))
+        data = filters.validated_data
+
+        queries = RouteQuery.objects.all()  # newest first, from the model's Meta.ordering
+        if "source" in data:
+            queries = queries.filter(source=data["source"])
+        if "destination" in data:
+            queries = queries.filter(destination=data["destination"])
+        if "date_from" in data:
+            queries = queries.filter(created_at__gte=data["date_from"])
+        if "date_to" in data:
+            # A plain date like 2026-12-30 means "up to the end of that day", not its first second.
+            if len(request.query_params["date_to"]) == 10:
+                queries = queries.filter(created_at__lt=data["date_to"] + timedelta(days=1))
+            else:
+                queries = queries.filter(created_at__lte=data["date_to"])
+        if "limit" in data:
+            queries = queries[: data["limit"]]
+
+        return Response(RouteQuerySerializer(queries, many=True).data)
