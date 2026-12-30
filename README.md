@@ -11,7 +11,7 @@ A Django REST Framework service that stores a network of servers (nodes) and one
 ## Setup
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/thequantummenece/Leegality_Interview
 cd Leegality
 python -m venv venv
 venv\Scripts\activate          # Windows
