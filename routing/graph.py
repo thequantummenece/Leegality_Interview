@@ -1,9 +1,14 @@
+"""Shortest-path search over the network graph."""
+
 import heapq
 import math
 
 
 def shortest_path(edges, source, destination):
-    """edges: (start, end, latency) tuples. Returns (total, path), or None if unreachable."""
+    """Find the lowest-latency route from source to destination using Dijkstra.
+    edges: (start, end, latency) tuples. Returns (total, path), or None if unreachable."""
+
+    
     graph = {}
     for start, end, latency in edges:
         graph.setdefault(start, []).append((end, latency))
