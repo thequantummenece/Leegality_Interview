@@ -44,3 +44,9 @@ class EdgeSerializer(serializers.ModelSerializer):
         if data["source"] == data["destination"]:
             raise serializers.ValidationError("source and destination must be different.")
         return data
+
+class RouteRequestSerializer(serializers.Serializer):
+    """Validates the body of POST /routes/shortest."""
+
+    source = serializers.CharField(max_length=100)
+    destination = serializers.CharField(max_length=100)

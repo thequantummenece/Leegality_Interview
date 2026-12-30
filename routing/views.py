@@ -5,8 +5,9 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Node, Edge
-from .serializers import NodeSerializer, EdgeSerializer
+from .models import Node, Edge, RouteQuery
+from .serializers import NodeSerializer, EdgeSerializer, RouteRequestSerializer
+from .graph import shortest_path
 
 
 def error(message, code=status.HTTP_400_BAD_REQUEST):
@@ -52,3 +53,32 @@ class EdgeListCreateView(APIView):
         except IntegrityError:
             return error("edge between these nodes already exists.")
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+class ShortestRouteView(APIView):
+    """POST /routes/shortest finds the lowest-latency path and logs it to history."""
+
+    def post(self, request):
+        """Return 200 with the path, 400 for missing or unknown nodes, 404 if no path exists."""
+        serializer = RouteRequestSerializer(data=request.data)
+        if not serializer.is_valid():
+            return error(first_error(serializer.errors))
+        source = serializer.validated_data["source"]
+        destination = serializer.validated_data["destination"]
+
+        # Both nodes must exist; the spec treats an unknown node as a bad request.
+        existing = set(Node.objects.filter(name__in=[source, destination]).values_list("name", flat=True))
+        for name in (source, destination):
+            if name not in existing:
+                return error(f"Node '{name}' does not exist")
+
+        # Load the whole graph as (start, end, latency) tuples in one query.
+        edges = Edge.objects.values_list("source__name", "destination__name", "latency")
+        result = shortest_path(edges, source, destination)
+        if result is None:
+            return error(f"No path exists between {source} and {destination}", status.HTTP_404_NOT_FOUND)
+
+        total, path = result
+        # Float addition can give 23.400000000000002; round for a clean response.
+        total = round(total, 6)
+        RouteQuery.objects.create(source=source, destination=destination, total_latency=total, path=path)
+        return Response({"total_latency": total, "path": path})

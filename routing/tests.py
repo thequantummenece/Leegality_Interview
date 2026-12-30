@@ -2,7 +2,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 from django.test import SimpleTestCase
 
-from .models import Node, Edge
+from .models import Node, Edge, RouteQuery
 from .graph import shortest_path
 
 
@@ -98,3 +98,38 @@ class ShortestPathTests(SimpleTestCase):
 
     def test_same_source_and_destination(self):
         self.assertEqual(shortest_path(self.EDGES, "A", "A"), (0.0, ["A"]))
+
+class ShortestRouteTests(APITestCase):
+    def setUp(self):
+        a, b, c, d = (Node.objects.create(name=n) for n in ["ServerA", "ServerB", "ServerC", "ServerD"])
+        Node.objects.create(name="Island")
+        Edge.objects.create(source=a, destination=b, latency=12.5)
+        Edge.objects.create(source=b, destination=d, latency=10.9)
+        Edge.objects.create(source=a, destination=c, latency=15)
+        Edge.objects.create(source=c, destination=d, latency=20)
+
+    def ask(self, source="ServerA", destination="ServerD"):
+        return self.client.post("/routes/shortest", {"source": source, "destination": destination}, format="json")
+
+    def test_returns_shortest_path(self):
+        response = self.ask()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, {"total_latency": 23.4, "path": ["ServerA", "ServerB", "ServerD"]})
+
+    def test_successful_query_is_saved_to_history(self):
+        self.ask()
+        query = RouteQuery.objects.get()
+        self.assertEqual(query.path, ["ServerA", "ServerB", "ServerD"])
+
+    def test_no_path_returns_404_and_is_not_saved(self):
+        response = self.ask(destination="Island")
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.data["error"], "No path exists between ServerA and Island")
+        self.assertEqual(RouteQuery.objects.count(), 0)
+
+    def test_unknown_node_returns_400(self):
+        self.assertEqual(self.ask(destination="Nowhere").status_code, 400)
+
+    def test_missing_field_returns_400(self):
+        response = self.client.post("/routes/shortest", {"source": "ServerA"}, format="json")
+        self.assertEqual(response.status_code, 400)
