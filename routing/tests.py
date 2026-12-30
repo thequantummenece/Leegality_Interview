@@ -1,7 +1,9 @@
 from rest_framework import status
 from rest_framework.test import APITestCase
+from django.test import SimpleTestCase
 
 from .models import Node, Edge
+from .graph import shortest_path
 
 
 class NodeTests(APITestCase):
@@ -72,3 +74,27 @@ class EdgeTests(APITestCase):
     def test_reverse_direction_is_a_separate_edge(self):
         self.post_edge()
         self.assertEqual(self.post_edge(source="ServerB", destination="ServerA").status_code, 201)
+
+
+class ShortestPathTests(SimpleTestCase):
+    EDGES = [("A", "B", 12.5), ("B", "D", 10.9), ("A", "C", 15), ("C", "D", 20)]
+
+    def test_example_graph(self):
+        total, path = shortest_path(self.EDGES, "A", "D")
+        self.assertAlmostEqual(total, 23.4)
+        self.assertEqual(path, ["A", "B", "D"])
+
+    def test_two_hops_beat_slow_direct_edge(self):
+        edges = [("Delhi", "Noida", 20), ("Noida", "Gurgaon", 30), ("Delhi", "Gurgaon", 70)]
+        total, path = shortest_path(edges, "Delhi", "Gurgaon")
+        self.assertEqual(total, 50)
+        self.assertEqual(path, ["Delhi", "Noida", "Gurgaon"])
+
+    def test_no_path_returns_none(self):
+        self.assertIsNone(shortest_path(self.EDGES, "A", "Z"))
+
+    def test_edges_are_one_way(self):
+        self.assertIsNone(shortest_path([("B", "A", 5)], "A", "B"))
+
+    def test_same_source_and_destination(self):
+        self.assertEqual(shortest_path(self.EDGES, "A", "A"), (0.0, ["A"]))
